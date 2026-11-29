@@ -23,8 +23,6 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    env:
-      COMPOSER_AUTH: ${{ secrets.COMPOSER_AUTH }}
     steps:
     - uses: actions/checkout@v4
 
@@ -58,10 +56,18 @@ jobs:
         -t michielgerritsen/magento-project-community-edition:${{ steps.tags.outputs.tag }}
         -t ghcr.io/${{ github.repository }}/magento-project-community-edition:${{ steps.tags.outputs.tag }}
         -t ghcr.io/${{ github.repository }}/magento-project-community-edition:${{ steps.tags.outputs.main_tag }}
-        --build-arg COMPOSER_AUTH="$COMPOSER_AUTH"
         --build-arg MAGENTO_VERSION=${{ inputs.MAGENTO_VERSION }}
         --build-arg PHP_VERSION=${{ inputs.PHP_VERSION }}
         --build-arg SAMPLE_DATA=${{ inputs.SAMPLE_DATA }}
+
+    # Build args used by RUN steps are stored in plain text in the public image history
+    - name: Verify no credentials in the image history
+      run: |
+        if docker history --no-trunc --format '{{.CreatedBy}}' michielgerritsen/magento-project-community-edition:${{ steps.tags.outputs.tag }} \
+          | grep -qE 'COMPOSER_AUTH|http-basic|github-oauth|bearer'; then
+          echo "The image history contains credentials; they would be published with the image."
+          exit 1
+        fi
 
     # Step 2: Test the docker image
     - name: Randomly enable or disable Varnish
