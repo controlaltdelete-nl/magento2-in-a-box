@@ -129,6 +129,16 @@ docker pull ghcr.io/controlaltdelete-nl/magento2-in-a-box/mage-os-community-edit
 
 Pin a specific tag if you need a reproducible build; `latest` moves when a new Magento or Mage-OS release is added. The `latest` tags are only published to GitHub Container Registry, not to the deprecated Docker Hub images.
 
+### Apple Silicon and ARM runners
+
+These tags are multi-arch (`linux/amd64` and `linux/arm64`), so Docker pulls the native image on Apple Silicon and on ARM CI runners like `ubuntu-24.04-arm`:
+
+- `latest` and `latest-sample-data`
+- The newest patch of each supported Magento line on its default PHP version, currently `php85-fpm-magento2.4.9`, `php84-fpm-magento2.4.8-p5` and `php83-fpm-magento2.4.7-p10`, plus their `-sample-data` and `magento<version>` tags
+- The newest release of the current and previous Mage-OS major on its default PHP version, currently `php85-fpm-mage-os4.0.0` and `php85-fpm-mage-os3.6.0`, plus their `-sample-data` and `mage-os<version>` tags
+
+All other tags are `linux/amd64` only and run under emulation on ARM. arm64 moves along with new releases: when `2.4.8-p6` comes out, the `2.4.8-p5` tags go back to `linux/amd64` on the next weekly rebuild. On ARM, stay on the newest patch or `latest`. The `-amd64` and `-arm64` suffixed tags are build intermediates; use the tag without suffix.
+
 ## Version matrix
 
 View [Mage-OS versions](#mage-os-versions) below.

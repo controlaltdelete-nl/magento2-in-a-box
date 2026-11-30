@@ -19,10 +19,26 @@ on:
         required: false
         type: boolean
         default: false
+      ARM64:
+        description: Also build linux/arm64 and publish the tags as a multi-arch image
+        required: false
+        type: boolean
+        default: false
 
 jobs:
   build:
-    runs-on: ubuntu-latest
+    name: build${{ matrix.arch == 'arm64' && ' (arm64)' || '' }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(inputs.ARM64 && '["amd64","arm64"]' || '["amd64"]') }}
+    env:
+      ARTIFACT_SUFFIX: ${{ matrix.arch == 'arm64' && '-arm64' || '' }}
+    outputs:
+      tag: ${{ steps.tags.outputs.tag }}
+      main_tag: ${{ steps.tags.outputs.main_tag }}
+      latest_tag: ${{ steps.tags.outputs.latest_tag }}
     steps:
     - uses: actions/checkout@v4
 
@@ -128,7 +144,7 @@ jobs:
       if: failure()
       uses: actions/upload-artifact@v4
       with:
-        name: playwright-report-${{ steps.tags.outputs.tag }}
+        name: playwright-report-${{ steps.tags.outputs.tag }}${{ env.ARTIFACT_SUFFIX }}
         path: |
           playwright-report/
           test-results/
@@ -159,7 +175,7 @@ jobs:
 
     # Step 3: Upload the images to Docker Hub and ghcr.io.
     - name: Push the image to GitHub Container Registry
-      if: github.ref == 'refs/heads/master'
+      if: github.ref == 'refs/heads/master' && !inputs.ARM64
       env:
         MAIN_VERSION: ${{ inputs.MAIN_VERSION }}
         LATEST_TAG: ${{ steps.tags.outputs.latest_tag }}
@@ -175,9 +191,21 @@ jobs:
           .github/scripts/docker-push.sh "${IMAGE}:${LATEST_TAG}"
         fi
 
+    # Multi-arch entries push one tag per architecture; the publish job combines them
+    - name: Push the architecture image to GitHub Container Registry
+      if: github.ref == 'refs/heads/master' && inputs.ARM64
+      env:
+        IMAGE: ghcr.io/${{ github.repository }}/magento-project-community-edition
+        TAG: ${{ steps.tags.outputs.tag }}
+        ARCH: ${{ matrix.arch }}
+      run: |
+        echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+        docker tag "${IMAGE}:${TAG}" "${IMAGE}:${TAG}-${ARCH}"
+        .github/scripts/docker-push.sh "${IMAGE}:${TAG}-${ARCH}"
+
     # Deprecated: michielgerritsen/ on Docker Hub is kept only for existing users. Point docs and examples at ghcr.io.
     - name: Push the image to Docker hub
-      if: github.ref == 'refs/heads/master'
+      if: github.ref == 'refs/heads/master' && matrix.arch == 'amd64'
       run: |
         echo "${{ secrets.DOCKER_PASSWORD }}" | docker login -u "${{ secrets.DOCKER_USERNAME }}" --password-stdin
         .github/scripts/docker-push.sh michielgerritsen/magento-project-community-edition:${{ steps.tags.outputs.tag }}
@@ -193,6 +221,28 @@ jobs:
       if: failure()
       uses: actions/upload-artifact@v4
       with:
-        name: failure-artifacts-${{ steps.tags.outputs.tag }}
+        name: failure-artifacts-${{ steps.tags.outputs.tag }}${{ env.ARTIFACT_SUFFIX }}
         path: |
           failure-logs
+
+  # Publishes the real tags as one multi-arch image, only when both architectures passed.
+  # If either fails, the tags keep pointing at the last good multi-arch image.
+  publish:
+    needs: build
+    if: inputs.ARM64 && github.ref == 'refs/heads/master' && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Publish the multi-arch tags to GitHub Container Registry
+      env:
+        IMAGE: ghcr.io/${{ github.repository }}/magento-project-community-edition
+        TAG: ${{ needs.build.outputs.tag }}
+        MAIN_TAG: ${{ inputs.MAIN_VERSION && needs.build.outputs.main_tag || '' }}
+        LATEST_TAG: ${{ needs.build.outputs.latest_tag }}
+      run: |
+        echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+        tags=("${TAG}")
+        [[ -n "${MAIN_TAG}" ]] && tags+=("${MAIN_TAG}")
+        [[ -n "${LATEST_TAG}" ]] && tags+=("${LATEST_TAG}")
+        .github/scripts/publish-multi-arch.sh "${IMAGE}" "${TAG}" "${tags[@]}"
