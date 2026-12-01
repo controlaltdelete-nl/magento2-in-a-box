@@ -1,0 +1,243 @@
+name: Mage-OS Docker container build (single configuration)
+on:
+  workflow_call:
+    inputs:
+      PHP_VERSION:
+        required: true
+        type: string
+      MAGEOS_VERSION:
+        required: true
+        type: string
+      SAMPLE_DATA:
+        required: true
+        type: boolean
+      MAIN_VERSION:
+        required: false
+        type: boolean
+        default: false
+      LATEST:
+        required: false
+        type: boolean
+        default: false
+      ARM64:
+        description: Also build linux/arm64 and publish the tags as a multi-arch image
+        required: false
+        type: boolean
+        default: false
+
+jobs:
+  build:
+    name: build${{ matrix.arch == 'arm64' && ' (arm64)' || '' }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: ${{ fromJSON(inputs.ARM64 && '["amd64","arm64"]' || '["amd64"]') }}
+    env:
+      ARTIFACT_SUFFIX: ${{ matrix.arch == 'arm64' && '-arm64' || '' }}
+    outputs:
+      tag: ${{ steps.tags.outputs.tag }}
+      main_tag: ${{ steps.tags.outputs.main_tag }}
+      latest_tag: ${{ steps.tags.outputs.latest_tag }}
+    steps:
+    - uses: actions/checkout@v5
+
+    # Step 1: Build the docker image
+    - name: Compute tag
+      id: tags
+      run: |
+        tag="${{ inputs.PHP_VERSION }}-mage-os${{ inputs.MAGEOS_VERSION }}"
+        main_tag="mage-os${{ inputs.MAGEOS_VERSION }}"
+        latest_tag=""
+
+        if [[ "${{ inputs.SAMPLE_DATA }}" == "true" ]]; then
+          tag="${tag}-sample-data"
+          main_tag="${main_tag}-sample-data"
+        fi
+
+        if [[ "${{ inputs.LATEST }}" == "true" ]]; then
+          latest_tag="latest"
+          if [[ "${{ inputs.SAMPLE_DATA }}" == "true" ]]; then
+            latest_tag="latest-sample-data"
+          fi
+        fi
+
+        echo "tag=$tag" >> "$GITHUB_OUTPUT"
+        echo "main_tag=$main_tag" >> "$GITHUB_OUTPUT"
+        echo "latest_tag=$latest_tag" >> "$GITHUB_OUTPUT"
+
+    - name: Build the Docker image
+      run:
+        docker build mage-os -f mage-os/Dockerfile
+        -t michielgerritsen/mage-os-community-edition:${{ steps.tags.outputs.tag }}
+        -t ghcr.io/${{ github.repository }}/mage-os-community-edition:${{ steps.tags.outputs.tag }}
+        -t ghcr.io/${{ github.repository }}/mage-os-community-edition:${{ steps.tags.outputs.main_tag }}
+        --build-arg MAGEOS_VERSION=${{ inputs.MAGEOS_VERSION }}
+        --build-arg PHP_VERSION=${{ inputs.PHP_VERSION }}
+        --build-arg SAMPLE_DATA=${{ inputs.SAMPLE_DATA }}
+
+    # Step 2: Test the docker image
+    - name: Randomly enable or disable Varnish
+      id: varnish
+      run: |
+        if [ $((RANDOM % 2)) -eq 1 ]; then
+          echo "enabled=true" >> $GITHUB_OUTPUT
+          echo "Varnish: enabled"
+        else
+          echo "enabled=false" >> $GITHUB_OUTPUT
+          echo "Varnish: disabled"
+        fi
+
+    - name: Add magento.test to hosts file
+      run: echo "127.0.0.1 magento.test" | sudo tee -a /etc/hosts
+
+    - name: Start the docker image
+      run:
+        docker run --detach --name mage-os-community-edition
+        -p 80:80
+        -e ENABLE_VARNISH=${{ steps.varnish.outputs.enabled }}
+        -e URL=http://magento.test/
+        michielgerritsen/mage-os-community-edition:${{ steps.tags.outputs.tag }}
+
+    - name: Verify webserver is accessible
+      run: |
+        if [ "${{ steps.varnish.outputs.enabled }}" = "true" ]; then
+          HEADER_CHECK="X-Magento-Tags"
+        else
+          HEADER_CHECK="200 OK"
+        fi
+        for i in $(seq 1 30); do
+          if curl -s -D- -o /dev/null http://magento.test/ | grep -qi "$HEADER_CHECK"; then
+            echo "Webserver is responding (checked for: $HEADER_CHECK)"
+            exit 0
+          fi
+          echo "Attempt $i: waiting for webserver..."
+          sleep 2
+        done
+        echo "Webserver did not respond in time (checked for: $HEADER_CHECK)"
+        exit 1
+
+    - name: Install Playwright
+      timeout-minutes: 10
+      run: |
+        npm install
+        .github/scripts/install-playwright.sh
+
+    - name: Run Playwright tests (base)
+      if: inputs.SAMPLE_DATA == false
+      run: npx playwright test tests/storefront.spec.ts tests/customer-account.spec.ts tests/cors.spec.ts
+
+    - name: Run Playwright tests (all)
+      if: inputs.SAMPLE_DATA == true
+      run: npx playwright test
+
+    - name: Upload Playwright report
+      if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: playwright-report-${{ steps.tags.outputs.tag }}${{ env.ARTIFACT_SUFFIX }}
+        path: |
+          playwright-report/
+          test-results/
+
+    - name: Verify tool versions
+      run: |
+        docker exec mage-os-community-edition node --version
+        docker exec mage-os-community-edition npm --version
+        docker exec mage-os-community-edition php --version
+        docker exec mage-os-community-edition mysql --version
+
+    - name: Copy the example test module
+      run: |
+        docker exec mage-os-community-edition mkdir -p /data/extensions/MichielGerritsen-ExampleTest/Test/Integration/
+        docker cp Test/composer.json mage-os-community-edition:/data/extensions/MichielGerritsen-ExampleTest/
+        docker cp Test/ExampleTest.php mage-os-community-edition:/data/extensions/MichielGerritsen-ExampleTest/Test/Integration/
+
+    - name: Install the example test module
+      run: docker exec mage-os-community-edition composer require michielgerritsen/exampletest:@dev
+
+    - name: Enable developer mode
+      run: docker exec mage-os-community-edition ./retry "bin/magento deploy:mode:set developer"
+
+    - name: Run setup:di:compile
+      run: docker exec mage-os-community-edition ./retry "php bin/magento setup:di:compile"
+
+    - name: Install the example test module
+      run: docker exec mage-os-community-edition composer require michielgerritsen/exampletest:@dev
+
+    - name: Verify PHPStan runs without internal errors
+      run: .github/scripts/phpstan-smoke.sh mage-os-community-edition
+
+    # Step 3: Upload the images to Docker Hub and ghcr.io.
+    - name: Push the image to GitHub Container Registry
+      if: github.ref == 'refs/heads/master' && !inputs.ARM64
+      env:
+        MAIN_VERSION: ${{ inputs.MAIN_VERSION }}
+        LATEST_TAG: ${{ steps.tags.outputs.latest_tag }}
+        IMAGE: ghcr.io/${{ github.repository }}/mage-os-community-edition
+      run: |
+        echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+        .github/scripts/docker-push.sh "${IMAGE}:${{ steps.tags.outputs.tag }}"
+        if [[ "${MAIN_VERSION}" == "true" ]]; then
+          .github/scripts/docker-push.sh "${IMAGE}:${{ steps.tags.outputs.main_tag }}"
+        fi
+        if [[ -n "${LATEST_TAG}" ]]; then
+          docker tag "${IMAGE}:${{ steps.tags.outputs.tag }}" "${IMAGE}:${LATEST_TAG}"
+          .github/scripts/docker-push.sh "${IMAGE}:${LATEST_TAG}"
+        fi
+
+    # Multi-arch entries push one tag per architecture; the publish job combines them
+    - name: Push the architecture image to GitHub Container Registry
+      if: github.ref == 'refs/heads/master' && inputs.ARM64
+      env:
+        IMAGE: ghcr.io/${{ github.repository }}/mage-os-community-edition
+        TAG: ${{ steps.tags.outputs.tag }}
+        ARCH: ${{ matrix.arch }}
+      run: |
+        echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+        docker tag "${IMAGE}:${TAG}" "${IMAGE}:${TAG}-${ARCH}"
+        .github/scripts/docker-push.sh "${IMAGE}:${TAG}-${ARCH}"
+
+    # Deprecated: michielgerritsen/ on Docker Hub is kept only for existing users. Point docs and examples at ghcr.io.
+    - name: Push the image to Docker hub
+      if: github.ref == 'refs/heads/master' && matrix.arch == 'amd64'
+      run: |
+        echo "${{ secrets.DOCKER_PASSWORD }}" | docker login -u "${{ secrets.DOCKER_USERNAME }}" --password-stdin
+        .github/scripts/docker-push.sh michielgerritsen/mage-os-community-edition:${{ steps.tags.outputs.tag }}
+
+    - name: Dump Docker logs files (on failure)
+      if: failure()
+      run: |
+        mkdir failure-logs
+        docker logs mage-os-community-edition > failure-logs/docker.log
+        docker cp mage-os-community-edition:/data/var/log failure-logs/var/log
+
+    - name: Upload failure artifacts
+      if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: failure-artifacts-${{ steps.tags.outputs.tag }}${{ env.ARTIFACT_SUFFIX }}
+        path: |
+          failure-logs
+
+  # Publishes the real tags as one multi-arch image, only when both architectures passed.
+  # If either fails, the tags keep pointing at the last good multi-arch image.
+  publish:
+    needs: build
+    if: inputs.ARM64 && github.ref == 'refs/heads/master' && needs.build.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v5
+
+    - name: Publish the multi-arch tags to GitHub Container Registry
+      env:
+        IMAGE: ghcr.io/${{ github.repository }}/mage-os-community-edition
+        TAG: ${{ needs.build.outputs.tag }}
+        MAIN_TAG: ${{ inputs.MAIN_VERSION && needs.build.outputs.main_tag || '' }}
+        LATEST_TAG: ${{ needs.build.outputs.latest_tag }}
+      run: |
+        echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u ${{ github.actor }} --password-stdin
+        tags=("${TAG}")
+        [[ -n "${MAIN_TAG}" ]] && tags+=("${MAIN_TAG}")
+        [[ -n "${LATEST_TAG}" ]] && tags+=("${LATEST_TAG}")
+        .github/scripts/publish-multi-arch.sh "${IMAGE}" "${TAG}" "${tags[@]}"
