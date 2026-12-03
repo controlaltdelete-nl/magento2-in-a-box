@@ -19,7 +19,7 @@ docker run -d --rm \
     --name=mage-os \
     -p 1234:80 \
     -e URL=http://localhost:1234/ \
-    ghcr.io/controlaltdelete-nl/magento2-in-a-box/mage-os-community-edition:php85-fpm-mage-os4.0.0
+    ghcr.io/controlaltdelete-nl/magento2-in-a-box/mage-os-community-edition:php85-fpm-mage-os4.1.0
 ```
 
 Run the command, wait a moment, and then you can access Magento/Mage-OS on this URL:
@@ -53,7 +53,7 @@ docker run -d --rm \
     --name=mage-os \
     -p 1234:80 \
     -e URL=http://localhost:1234/ \
-    ghcr.io/controlaltdelete-nl/magento2-in-a-box/mage-os-community-edition:php85-fpm-mage-os4.0.0
+    ghcr.io/controlaltdelete-nl/magento2-in-a-box/mage-os-community-edition:php85-fpm-mage-os4.1.0
 ```
 
 ### Docker Compose
@@ -77,7 +77,7 @@ version: '3'
 services:
   mage-os:
     container_name: mage-os
-    image: ghcr.io/controlaltdelete-nl/magento2-in-a-box/mage-os-community-edition:php85-fpm-mage-os4.0.0
+    image: ghcr.io/controlaltdelete-nl/magento2-in-a-box/mage-os-community-edition:php85-fpm-mage-os4.1.0
     ports:
       - 1234:80
     environment:
@@ -135,7 +135,7 @@ These tags are multi-arch (`linux/amd64` and `linux/arm64`), so Docker pulls the
 
 - `latest` and `latest-sample-data`
 - The newest patch of each supported Magento line on its default PHP version, currently `php85-fpm-magento2.4.9`, `php84-fpm-magento2.4.8-p5` and `php83-fpm-magento2.4.7-p10`, plus their `-sample-data` and `magento<version>` tags
-- The newest release of the current and previous Mage-OS major on its default PHP version, currently `php85-fpm-mage-os4.0.0` and `php85-fpm-mage-os3.6.0`, plus their `-sample-data` and `mage-os<version>` tags
+- The newest release of the current and previous Mage-OS major on its default PHP version, currently `php85-fpm-mage-os4.1.0` and `php85-fpm-mage-os3.6.0`, plus their `-sample-data` and `mage-os<version>` tags
 
 All other tags are `linux/amd64` only and run under emulation on ARM. arm64 moves along with new releases: when `2.4.8-p6` comes out, the `2.4.8-p5` tags go back to `linux/amd64` on the next weekly rebuild. On ARM, stay on the newest patch or `latest`. The `-amd64` and `-arm64` suffixed tags are build intermediates; use the tag without suffix.
 
@@ -223,6 +223,7 @@ View [Mage-OS versions](#mage-os-versions) below.
 # Mage-OS Versions
 | Mage-OS Version | PHP 8.5 | PHP 8.4 | PHP 8.3 | PHP 8.2 |
 |-----------------|---------|---------|---------|---------|
+| 4.1.0           | x       | x       | x       | -       |
 | 4.0.0           | x       | x       | x       | -       |
 | 3.6.0           | x       | x       | x       | -       |
 | 3.5.0           | x       | x       | x       | -       |
