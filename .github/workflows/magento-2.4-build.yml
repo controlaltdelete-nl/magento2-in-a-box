@@ -149,6 +149,25 @@ jobs:
           playwright-report/
           test-results/
 
+    - name: Set several config values with bulk-config-set
+      run: |
+        docker exec -i magento-project-community-edition ./bulk-config-set <<'EOF'
+        # Comments and empty lines are skipped
+
+        web/cookie/cookie_lifetime 86400
+        general/store_information/name "In a box store"
+        general/locale/code nl_NL --scope=stores --scope-code=default
+        EOF
+        docker exec magento-project-community-edition ./bulk-config-set admin/security/admin_account_sharing 1
+        docker exec magento-project-community-edition bin/magento config:show web/cookie/cookie_lifetime | grep -qx 86400
+        docker exec magento-project-community-edition bin/magento config:show general/store_information/name | grep -qx "In a box store"
+        docker exec magento-project-community-edition bin/magento config:show general/locale/code --scope=stores --scope-code=default | grep -qx nl_NL
+        docker exec magento-project-community-edition bin/magento config:show admin/security/admin_account_sharing | grep -qx 1
+        if echo "this/path/does_not_exist 1" | docker exec -i magento-project-community-edition ./bulk-config-set; then
+          echo "bulk-config-set should fail on an unknown path"
+          exit 1
+        fi
+
     - name: Create the dummy test directory
       run: docker exec magento-project-community-edition mkdir -p /data/app/code/MichielGerritsen/Magento2ExtensionIntegrationTest/Test/Integration
 

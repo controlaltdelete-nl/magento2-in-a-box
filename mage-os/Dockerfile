@@ -67,11 +67,13 @@ COPY templates/post-install-setup-command-config.php dev/tests/integration/etc/
 COPY entrypoint.sh entrypoint.sh
 
 COPY scripts/change-base-url change-base-url
+COPY scripts/bulk-config-set bulk-config-set
 COPY scripts/install-composer-package install-composer-package
 COPY scripts/disable-2fa disable-2fa
 COPY scripts/patch-phpunit-xml.php patch-phpunit-xml.php
 
 RUN chmod +x change-base-url && \
+    chmod +x bulk-config-set && \
     php patch-phpunit-xml.php && \
     rm patch-phpunit-xml.php
 

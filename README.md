@@ -108,6 +108,19 @@ There are a few special command that you can run.
 | magerun2                          | `docker exec magento magerun2 <your:command:is:my:wish>`    | `docker exec mage-os magerun2 <your:command:is:my:wish>`    |
 | Change the base URL               | `docker exec magento ./change-base-url <domain-name>`       | `docker exec mage-os ./change-base-url <domain-name>`       | 
 | Disable two-factor authentication | `docker exec magento ./disable-2fa`                         | `docker exec mage-os ./disable-2fa`                         | 
+| Set config values                 | `docker exec magento ./bulk-config-set <path> <value>`      | `docker exec mage-os ./bulk-config-set <path> <value>`      |
+
+`bulk-config-set` runs `bin/magento config:set` for many values while booting Magento only once, which is a lot faster than separate calls. Pass one value per line on stdin, with the same arguments you would give `config:set`. Use `docker exec -i`, otherwise Docker gives the script no stdin:
+
+```
+docker exec -i magento ./bulk-config-set <<'EOF'
+web/cookie/cookie_lifetime 86400
+general/store_information/name "My store"
+general/locale/code nl_NL --scope=stores --scope-code=default
+EOF
+```
+
+Empty lines and lines starting with `#` are skipped. It stops at the first failing line with a non-zero exit code. Write `\\` for a literal backslash.
 
 ### GitHub Actions
 

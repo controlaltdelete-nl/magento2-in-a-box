@@ -1,0 +1,104 @@
+#!/usr/bin/env php
+<?php
+/**
+ * Copyright 2026 Control Alt Delete. All rights reserved.
+ */
+
+declare(strict_types=1);
+
+use Magento\Framework\App\ErrorHandler;
+use Magento\Framework\Console\Cli;
+use Symfony\Component\Console\Input\ArgvInput;
+use Symfony\Component\Console\Input\StringInput;
+use Symfony\Component\Console\Output\ConsoleOutput;
+
+const CONFIG_SET_COMMAND = 'config:set';
+const COMMENT_PREFIX = '#';
+const EXIT_USAGE = 2;
+
+const USAGE = <<<'TEXT'
+Usage:
+  ./bulk-config-set <path> <value> [config:set options]
+  ./bulk-config-set < values.txt
+
+Runs bin/magento config:set for every line on stdin while booting Magento only once.
+Each line holds the arguments you would pass to config:set, for example:
+
+  payment/mollie_general/enabled 1
+  currency/options/default CHF --scope=store --scope-code=ch
+
+Lines are split like Symfony's StringInput, not like a shell: quote values with spaces,
+and write \\ for a literal backslash, also inside single quotes.
+Empty lines and lines starting with # are skipped. Stops at the first failing line.
+
+TEXT;
+
+function isConfigLine(string $line): bool
+{
+    return $line !== '' && strpos($line, COMMENT_PREFIX) !== 0;
+}
+
+function readConfigLines(): array
+{
+    return array_values(array_filter(array_map('trim', file('php://stdin') ?: []), 'isConfigLine'));
+}
+
+function createInputFromLine(string $line): array
+{
+    return [strtok($line, ' '), new StringInput(CONFIG_SET_COMMAND . ' ' . $line)];
+}
+
+function createInputs(array $arguments): array
+{
+    if ($arguments !== []) {
+        return [[$arguments[0], new ArgvInput(array_merge(['bulk-config-set', CONFIG_SET_COMMAND], $arguments))]];
+    }
+
+    return array_map('createInputFromLine', readConfigLines());
+}
+
+function shouldShowUsage(array $arguments): bool
+{
+    return in_array($arguments[0] ?? '', ['-h', '--help'], true)
+        || ($arguments === [] && stream_isatty(STDIN));
+}
+
+function runConfigSet(Cli $application, array $inputs): int
+{
+    $output = new ConsoleOutput();
+
+    foreach ($inputs as [$path, $input]) {
+        $exitCode = $application->run($input, $output);
+
+        if ($exitCode !== Cli::RETURN_SUCCESS) {
+            fwrite(STDERR, sprintf("bulk-config-set: failed on %s\n", $path));
+
+            return $exitCode;
+        }
+    }
+
+    return Cli::RETURN_SUCCESS;
+}
+
+$arguments = array_slice($argv, 1);
+
+if (shouldShowUsage($arguments)) {
+    fwrite(STDERR, USAGE);
+    exit(EXIT_USAGE);
+}
+
+require __DIR__ . '/app/bootstrap.php';
+
+$inputs = createInputs($arguments);
+
+if ($inputs === []) {
+    fwrite(STDERR, "bulk-config-set: no values given\n");
+    exit(EXIT_USAGE);
+}
+
+set_error_handler([new ErrorHandler(), 'handler']);
+
+$application = new Cli('Magento CLI');
+$application->setAutoExit(false);
+
+exit(runConfigSet($application, $inputs));
