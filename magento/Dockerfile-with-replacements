@@ -33,6 +33,9 @@ RUN set -e; \
     php scripts/allow-composer-plugins.php && \
     rm scripts/allow-composer-plugins.php && \
     tmp=$(mktemp) && jq 'del(.repositories)' composer.json > "$tmp" && mv "$tmp" composer.json && \
+    # cache-backend-file 1.4.9 turns a missing tag file into a warning that fails integration tests
+    # on Magento 2.4.7/2.4.8 and Mage-OS 1.x/2.x: https://github.com/colinmollenhour/Cm_Cache_Backend_File/issues/43
+    tmp=$(mktemp) && jq '.conflict["colinmollenhour/cache-backend-file"] = ">=1.4.9"' composer.json > "$tmp" && mv "$tmp" composer.json && \
     composer repo add mage-os composer https://mirror.mage-os.org/ && \
     echo "[cad] Running Composer update" && \
     ./retry "composer update --no-security-blocking" && \

@@ -43,6 +43,9 @@ RUN set -e; \
     php scripts/upgrade-to-composer-2.php && \
     rm scripts/upgrade-to-composer-2.php && \
     tmp=$(mktemp) && jq 'del(.repositories)' composer.json > "$tmp" && mv "$tmp" composer.json && \
+    # cache-backend-file 1.4.9 turns a missing tag file into a warning that fails integration tests
+    # on Magento 2.4.7/2.4.8 and Mage-OS 1.x/2.x: https://github.com/colinmollenhour/Cm_Cache_Backend_File/issues/43
+    tmp=$(mktemp) && jq '.conflict["colinmollenhour/cache-backend-file"] = ">=1.4.9"' composer.json > "$tmp" && mv "$tmp" composer.json && \
     composer repo add mage-os composer https://mirror.mage-os.org/ && \
     if [ "$MAGENTO_VERSION" = "2.4.4" ]; then composer require "magento/security-package:1.1.3-p1 as 1.1.3" --no-update; fi && \
     if [ "$MAGENTO_VERSION" = "2.4.4" ]; then composer require "magento/inventory-metapackage:1.2.4-p1 as 1.2.4" --no-update; fi && \
