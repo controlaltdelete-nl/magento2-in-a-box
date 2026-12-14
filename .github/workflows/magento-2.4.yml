@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: '0 0 * * 1'
   workflow_dispatch:
+    inputs:
+      FAST_TRACK_ONLY:
+        description: Only build the fast-track images
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -11,16 +16,39 @@ concurrency:
 
 # GitHub caps a job's matrix at 256 configurations, so the versions are split
 # over two jobs. New releases go in `build`; `build-legacy` is a frozen list.
+# `fast-track` holds the most used images. They build first and
+# the other jobs wait for them, so they are refreshed as soon as possible.
 jobs:
+  fast-track:
+    strategy:
+      fail-fast: false
+      matrix:
+        cfg:
+          - { PHP_VERSION: php84-fpm, MAGENTO_VERSION: 2.4.9, SAMPLE_DATA: false }
+          - { PHP_VERSION: php84-fpm, MAGENTO_VERSION: 2.4.9, SAMPLE_DATA: true }
+          - { PHP_VERSION: php84-fpm, MAGENTO_VERSION: 2.4.8-p3, SAMPLE_DATA: true, MAIN_VERSION: true }
+          - { PHP_VERSION: php83-fpm, MAGENTO_VERSION: 2.4.7-p3, SAMPLE_DATA: true, MAIN_VERSION: true }
+          - { PHP_VERSION: php81-fpm, MAGENTO_VERSION: 2.4.5-p14, SAMPLE_DATA: false, MAIN_VERSION: true }
+          - { PHP_VERSION: php81-fpm, MAGENTO_VERSION: 2.4.5-p14, SAMPLE_DATA: true, MAIN_VERSION: true }
+    uses: ./.github/workflows/magento-2.4-build.yml
+    with:
+      PHP_VERSION: ${{ matrix.cfg.PHP_VERSION }}
+      MAGENTO_VERSION: ${{ matrix.cfg.MAGENTO_VERSION }}
+      SAMPLE_DATA: ${{ matrix.cfg.SAMPLE_DATA }}
+      MAIN_VERSION: ${{ matrix.cfg.MAIN_VERSION || false }}
+      LATEST: ${{ matrix.cfg.LATEST || false }}
+      ARM64: ${{ matrix.cfg.ARM64 || false }}
+    secrets: inherit
+
   build:
+    needs: fast-track
+    if: ${{ !cancelled() && !inputs.FAST_TRACK_ONLY }}
     strategy:
       fail-fast: false
       matrix:
         cfg:
           - { PHP_VERSION: php85-fpm, MAGENTO_VERSION: 2.4.9, SAMPLE_DATA: false, MAIN_VERSION: true, LATEST: true, ARM64: true }
           - { PHP_VERSION: php85-fpm, MAGENTO_VERSION: 2.4.9, SAMPLE_DATA: true, MAIN_VERSION: true, LATEST: true, ARM64: true }
-          - { PHP_VERSION: php84-fpm, MAGENTO_VERSION: 2.4.9, SAMPLE_DATA: false }
-          - { PHP_VERSION: php84-fpm, MAGENTO_VERSION: 2.4.9, SAMPLE_DATA: true }
           - { PHP_VERSION: php83-fpm, MAGENTO_VERSION: 2.4.9, SAMPLE_DATA: false }
           - { PHP_VERSION: php83-fpm, MAGENTO_VERSION: 2.4.9, SAMPLE_DATA: true }
           - { PHP_VERSION: php84-fpm, MAGENTO_VERSION: 2.4.8-p5, SAMPLE_DATA: false, MAIN_VERSION: true, ARM64: true }
@@ -32,7 +60,6 @@ jobs:
           - { PHP_VERSION: php83-fpm, MAGENTO_VERSION: 2.4.8-p4, SAMPLE_DATA: false }
           - { PHP_VERSION: php83-fpm, MAGENTO_VERSION: 2.4.8-p4, SAMPLE_DATA: true }
           - { PHP_VERSION: php84-fpm, MAGENTO_VERSION: 2.4.8-p3, SAMPLE_DATA: false, MAIN_VERSION: true }
-          - { PHP_VERSION: php84-fpm, MAGENTO_VERSION: 2.4.8-p3, SAMPLE_DATA: true, MAIN_VERSION: true }
           - { PHP_VERSION: php83-fpm, MAGENTO_VERSION: 2.4.8-p3, SAMPLE_DATA: false }
           - { PHP_VERSION: php83-fpm, MAGENTO_VERSION: 2.4.8-p3, SAMPLE_DATA: true }
           - { PHP_VERSION: php84-fpm, MAGENTO_VERSION: 2.4.8-p2, SAMPLE_DATA: false, MAIN_VERSION: true }
@@ -76,7 +103,6 @@ jobs:
           - { PHP_VERSION: php82-fpm, MAGENTO_VERSION: 2.4.7-p4, SAMPLE_DATA: false }
           - { PHP_VERSION: php82-fpm, MAGENTO_VERSION: 2.4.7-p4, SAMPLE_DATA: true }
           - { PHP_VERSION: php83-fpm, MAGENTO_VERSION: 2.4.7-p3, SAMPLE_DATA: false, MAIN_VERSION: true }
-          - { PHP_VERSION: php83-fpm, MAGENTO_VERSION: 2.4.7-p3, SAMPLE_DATA: true, MAIN_VERSION: true }
           - { PHP_VERSION: php82-fpm, MAGENTO_VERSION: 2.4.7-p3, SAMPLE_DATA: false }
           - { PHP_VERSION: php82-fpm, MAGENTO_VERSION: 2.4.7-p3, SAMPLE_DATA: true }
           - { PHP_VERSION: php83-fpm, MAGENTO_VERSION: 2.4.7-p2, SAMPLE_DATA: false, MAIN_VERSION: true }
@@ -168,12 +194,12 @@ jobs:
     secrets: inherit
 
   build-legacy:
+    needs: fast-track
+    if: ${{ !cancelled() && !inputs.FAST_TRACK_ONLY }}
     strategy:
       fail-fast: false
       matrix:
         cfg:
-          - { PHP_VERSION: php81-fpm, MAGENTO_VERSION: 2.4.5-p14, SAMPLE_DATA: false, MAIN_VERSION: true }
-          - { PHP_VERSION: php81-fpm, MAGENTO_VERSION: 2.4.5-p14, SAMPLE_DATA: true, MAIN_VERSION: true }
           - { PHP_VERSION: php81-fpm, MAGENTO_VERSION: 2.4.5-p13, SAMPLE_DATA: false }
           - { PHP_VERSION: php81-fpm, MAGENTO_VERSION: 2.4.5-p13, SAMPLE_DATA: true }
           - { PHP_VERSION: php81-fpm, MAGENTO_VERSION: 2.4.5-p12, SAMPLE_DATA: false, MAIN_VERSION: true }

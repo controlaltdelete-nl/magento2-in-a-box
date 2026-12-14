@@ -35,7 +35,7 @@ After that layer the integration test config templates are copied into `dev/test
 
 | Workflow | Triggers | Builds |
 |----------|----------|--------|
-| `magento-2.4.yml` | PR, Monday 00:00, manual | Magento matrix, split into `build` and a frozen `build-legacy` because of GitHub's 256-entry matrix cap. Each entry calls `magento-2.4-build.yml` |
+| `magento-2.4.yml` | PR, Monday 00:00, manual | Magento matrix, split into `build` and a frozen `build-legacy` because of GitHub's 256-entry matrix cap. A small `fast-track` job with the most used tags runs first; `build` and `build-legacy` wait for it, even when it fails. The manual run has a `FAST_TRACK_ONLY` option. Each entry calls `magento-2.4-build.yml` |
 | `mage-os.yml` | PR, Monday 00:00, manual | Mage-OS matrix. Each entry calls `mage-os-build.yml` |
 | `magento-with-replacements.yml` | PR, Monday 00:00, manual | Replacement variants |
 | `check-new-versions.yml` | Daily 06:00, manual | Nothing; fails when a recent `magento/magento2` or `mage-os/mageos-magento2` tag is missing from the matrices |

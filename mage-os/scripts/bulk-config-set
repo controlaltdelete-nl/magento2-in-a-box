@@ -24,8 +24,8 @@ Usage:
 Runs bin/magento config:set for every line on stdin while booting Magento only once.
 Each line holds the arguments you would pass to config:set, for example:
 
-  payment/mollie_general/enabled 1
-  currency/options/default CHF --scope=store --scope-code=ch
+  web/cookie/cookie_lifetime 86400
+  general/locale/code nl_NL --scope=stores --scope-code=default
 
 Lines are split like Symfony's StringInput, not like a shell: quote values with spaces,
 and write \\ for a literal backslash, also inside single quotes.
