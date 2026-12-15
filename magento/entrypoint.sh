@@ -41,6 +41,11 @@ fail() {
 
 trap stop_services TERM INT
 
+sql_escape() {
+  local value="${1//\\/\\\\}"
+  printf '%s' "${value//\'/\'\'}"
+}
+
 # Requires every mounted package in /data/extensions that is not in the root
 # composer.json yet. setup:upgrade only runs when something was added, so
 # restarts stay fast.
@@ -71,6 +76,36 @@ require_mounted_extensions() {
   echo "Requiring mounted extensions: ${packages[*]}"
   composer require "${packages[@]}" || fail "Could not require the mounted extensions"
   php bin/magento setup:upgrade || fail "setup:upgrade failed after requiring the mounted extensions"
+}
+
+configure_admin_user() {
+  if [ -z "$ADMIN_USER" ] && [ -z "$ADMIN_PASSWORD" ]; then
+    return
+  fi
+  if [ -z "$ADMIN_USER" ] || [ -z "$ADMIN_PASSWORD" ]; then
+    fail "Set both ADMIN_USER and ADMIN_PASSWORD, or neither"
+  fi
+
+  local user_sql
+  user_sql=$(sql_escape "$ADMIN_USER")
+
+  if [ "$(mysql -N -B -u root magento -e "SELECT COUNT(*) FROM admin_user WHERE username = '$user_sql'")" = "0" ]; then
+    echo "Creating admin user $ADMIN_USER"
+    magerun2 --skip-root-check admin:user:create \
+      --admin-user="$ADMIN_USER" \
+      --admin-password="$ADMIN_PASSWORD" \
+      --admin-email="${ADMIN_EMAIL:-$ADMIN_USER@example.com}" \
+      --admin-firstname=Example \
+      --admin-lastname=Example || fail "Could not create admin user $ADMIN_USER"
+    return
+  fi
+
+  echo "Updating admin user $ADMIN_USER"
+  magerun2 --skip-root-check admin:user:change-password -- "$ADMIN_USER" "$ADMIN_PASSWORD" \
+    || fail "Could not change the password of admin user $ADMIN_USER"
+  if [ -n "$ADMIN_EMAIL" ]; then
+    mysql -u root magento -e "UPDATE admin_user SET email = '$(sql_escape "$ADMIN_EMAIL")' WHERE username = '$user_sql'"
+  fi
 }
 
 # Comes from the parent image, starts supervisord (mysql, elasticsearch, php-fpm,
@@ -105,6 +140,7 @@ ON DUPLICATE KEY UPDATE value = VALUES(value);"
 fi
 
 require_mounted_extensions
+configure_admin_user
 
 # Allow to set the commands in an environment variable
 if [[ -n "${CUSTOM_ENTRYPOINT_ONCE_COMMAND}" ]]; then

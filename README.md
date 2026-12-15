@@ -95,6 +95,8 @@ These are all optional and only required when you want to run the container to a
 | `-e URL=http://localhost:1234/` | Should match the port mapped to port 80 |
 | `-e FLAT_TABLES=false` | Enable the flat tables on startup? |
 | `-e ENABLE_VARNISH=false` | Enable Varnish full page cache on startup? When enabled, Varnish listens on port 80 and the PHP server moves to port 8080. |
+| `-e ADMIN_USER=admin` `-e ADMIN_PASSWORD=secret123` | Create this admin user on startup, or update its password when it already exists. Set both or neither. `exampleuser` keeps working. |
+| `-e ADMIN_EMAIL=admin@example.com` | Email for `ADMIN_USER`. Defaults to `<ADMIN_USER>@example.com` for a new user; an existing user's email only changes when this is set. |
 | `-e AUTO_REQUIRE_EXTENSIONS=false` | Turn off requiring the extensions mounted in `/data/extensions` on startup, see [Developing an extension](#developing-an-extension). |
 | `-e CUSTOM_ENTRYPOINT_COMMAND="..."` | Run these commands on every start. Mounting a script at `/data/custom-entrypoint.sh` does the same. |
 | `-e CUSTOM_ENTRYPOINT_ONCE_COMMAND="..."` | Run these commands only on the first start of an environment, before `CUSTOM_ENTRYPOINT_COMMAND`. Mounting `/data/custom-entrypoint-once.sh` does the same. See [Startup hooks](#startup-hooks). |
