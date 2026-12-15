@@ -22,7 +22,7 @@ docker run -d --rm \
     ghcr.io/controlaltdelete-nl/magento2-in-a-box/mage-os-community-edition:php85-fpm-mage-os4.2.0
 ```
 
-Run the command, wait a moment, and then you can access Magento/Mage-OS on this URL:
+Run the command and wait until `docker ps` shows the container as `healthy`, then you can access Magento/Mage-OS on this URL:
 
 ```
 http://localhost:1234/
@@ -95,6 +95,44 @@ These are all optional and only required when you want to run the container to a
 | `-e URL=http://localhost:1234/` | Should match the port mapped to port 80 |
 | `-e FLAT_TABLES=false` | Enable the flat tables on startup? |
 | `-e ENABLE_VARNISH=false` | Enable Varnish full page cache on startup? When enabled, Varnish listens on port 80 and the PHP server moves to port 8080. |
+| `-e ADMIN_USER=admin` `-e ADMIN_PASSWORD=secret123` | Create this admin user on startup, or update its password when it already exists. Set both or neither. `exampleuser` keeps working. |
+| `-e ADMIN_EMAIL=admin@example.com` | Email for `ADMIN_USER`. Defaults to `<ADMIN_USER>@example.com` for a new user; an existing user's email only changes when this is set. |
+| `-e AUTO_REQUIRE_EXTENSIONS=false` | Turn off requiring the extensions mounted in `/data/extensions` on startup, see [Developing an extension](#developing-an-extension). |
+| `-e CUSTOM_ENTRYPOINT_COMMAND="..."` | Run these commands on every start. Mounting a script at `/data/custom-entrypoint.sh` does the same. |
+| `-e CUSTOM_ENTRYPOINT_ONCE_COMMAND="..."` | Run these commands only on the first start of an environment, before `CUSTOM_ENTRYPOINT_COMMAND`. Mounting `/data/custom-entrypoint-once.sh` does the same. See [Startup hooks](#startup-hooks). |
+
+### Health check
+
+The images have a `HEALTHCHECK` that passes once the startup is done, MySQL answers and the storefront responds. That makes `docker compose up --wait` and `depends_on: condition: service_healthy` work, and in a script you can wait with:
+
+```
+timeout 600 bash -c 'until [ "$(docker inspect -f "{{.State.Health.Status}}" magento)" = healthy ]; do sleep 2; done'
+```
+
+### Developing an extension
+
+Mount your extension in `/data/extensions/<name>`. On startup the container runs `composer require <name>:@dev` for every mounted `/data/extensions/*/composer.json` that is not required yet, and runs `setup:upgrade` when it added something. Modules you `docker cp` in after starting the container are left alone, so require those yourself as before. Composer symlinks the folder, so changes on your machine are live in the container.
+
+```
+docker run -d \
+    --name=magento \
+    -p 1234:80 \
+    -e URL=http://localhost:1234/ \
+    -v ./my-module:/data/extensions/my-module \
+    -v magento-db:/var/lib/mysql \
+    --stop-timeout 30 \
+    ghcr.io/controlaltdelete-nl/magento2-in-a-box/magento-project-community-edition:php85-fpm-magento2.4.9
+```
+
+The `magento-db` volume keeps the database between containers. `docker stop` shuts MySQL down cleanly; give it 30 seconds (`--stop-timeout 30`, or `stop_grace_period: 30s` in Docker Compose), because MySQL and Elasticsearch can need more than Docker's default of 10.
+
+### Startup hooks
+
+`custom-entrypoint-once.sh` runs before `custom-entrypoint.sh`, and only once per environment: a marker in the MySQL datadir records that it ran. A fresh database volume, or a new container without one, runs it again; restarting the container or starting a new one on the same volume skips it. When it fails the container stops, and the hook runs again on the next start.
+
+### Behind a TLS-terminating proxy
+
+To run behind Traefik, Caddy, the DDEV router or another proxy that terminates TLS, set `URL` to the https address and let the proxy forward plain HTTP to port 80. The proxy has to send `X-Forwarded-Proto: https`, which most do by default.
 
 ## Commands
 

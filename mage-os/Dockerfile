@@ -79,6 +79,11 @@ RUN chmod +x change-base-url && \
     php patch-phpunit-xml.php && \
     rm patch-phpunit-xml.php
 
+# Healthy once the entrypoint finished (see READY_MARKER in entrypoint.sh), MySQL answers and
+# the storefront responds on port 80, which is Varnish when ENABLE_VARNISH=true.
+HEALTHCHECK --interval=10s --timeout=30s --start-period=300s --retries=3 \
+    CMD test -f /tmp/entrypoint-ready && mysqladmin -u root ping --silent && curl -fsS -o /dev/null --max-time 25 http://localhost/ || exit 1
+
 ENTRYPOINT ["/bin/bash", "entrypoint.sh"]
 
 EXPOSE 80 3306
