@@ -97,6 +97,7 @@ jobs:
         -p 80:80
         -e ENABLE_VARNISH=${{ steps.varnish.outputs.enabled }}
         -e URL=http://magento.test/
+        -v ${{ github.workspace }}/Test:/data/extensions/MichielGerritsen-ExampleTest
         michielgerritsen/mage-os-community-edition:${{ steps.tags.outputs.tag }}
 
     - name: Wait for the container to become healthy
@@ -169,14 +170,9 @@ jobs:
         docker exec mage-os-community-edition php --version
         docker exec mage-os-community-edition mysql --version
 
-    - name: Copy the example test module
-      run: |
-        docker exec mage-os-community-edition mkdir -p /data/extensions/MichielGerritsen-ExampleTest/Test/Integration/
-        docker cp Test/composer.json mage-os-community-edition:/data/extensions/MichielGerritsen-ExampleTest/
-        docker cp Test/ExampleTest.php mage-os-community-edition:/data/extensions/MichielGerritsen-ExampleTest/Test/Integration/
-
-    - name: Install the example test module
-      run: docker exec mage-os-community-edition composer require michielgerritsen/exampletest:@dev
+    # The Magento workflows cover docker cp plus composer require; this one covers the mounted module
+    - name: Verify the mounted example module was required on boot
+      run: docker exec mage-os-community-edition composer show michielgerritsen/exampletest
 
     - name: Enable developer mode
       run: docker exec mage-os-community-edition ./retry "bin/magento deploy:mode:set developer"

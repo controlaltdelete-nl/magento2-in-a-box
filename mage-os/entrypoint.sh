@@ -9,6 +9,11 @@ ONCE_MARKER=/var/lib/mysql/.custom-entrypoint-once-done
 
 rm -f "$READY_MARKER"
 
+# Volume mounts exist before the entrypoint starts. A module copied in with
+# docker cp after docker run arrives later and is left to the user's own
+# composer require, so existing CI setups keep working.
+MOUNTED_EXTENSION_MANIFESTS=(extensions/*/composer.json)
+
 # mysqld_safe ignores SIGTERM, so supervisord cannot stop MySQL cleanly. Mark it
 # as stopping first (so supervisord does not restart it), then shut mysqld down
 # with mysqladmin, which waits until InnoDB is flushed.
@@ -35,6 +40,38 @@ fail() {
 }
 
 trap stop_services TERM INT
+
+# Requires every mounted package in /data/extensions that is not in the root
+# composer.json yet. setup:upgrade only runs when something was added, so
+# restarts stay fast.
+require_mounted_extensions() {
+  if [ "$AUTO_REQUIRE_EXTENSIONS" = "false" ]; then
+    return
+  fi
+
+  local packages=()
+  local manifest name
+  for manifest in "${MOUNTED_EXTENSION_MANIFESTS[@]}"; do
+    [ -f "$manifest" ] || continue
+    name=$(jq -r '.name // empty' "$manifest")
+    if [ -z "$name" ]; then
+      echo "Skipping $manifest: it has no name"
+      continue
+    fi
+    if jq -e --arg name "$name" '(.require // {} | has($name)) or (."require-dev" // {} | has($name))' composer.json > /dev/null; then
+      continue
+    fi
+    packages+=("$name:@dev")
+  done
+
+  if [ ${#packages[@]} -eq 0 ]; then
+    return
+  fi
+
+  echo "Requiring mounted extensions: ${packages[*]}"
+  composer require "${packages[@]}" || fail "Could not require the mounted extensions"
+  php bin/magento setup:upgrade || fail "setup:upgrade failed after requiring the mounted extensions"
+}
 
 # Comes from the parent image, starts supervisord (mysql, elasticsearch, php-fpm,
 # nginx, and optionally varnish when ENABLE_VARNISH=true). When ENABLE_VARNISH=true
@@ -66,6 +103,8 @@ INSERT INTO core_config_data (scope, scope_id, path, value) VALUES \
 ON DUPLICATE KEY UPDATE value = VALUES(value);"
   need_flush=1
 fi
+
+require_mounted_extensions
 
 # Allow to set the commands in an environment variable
 if [[ -n "${CUSTOM_ENTRYPOINT_ONCE_COMMAND}" ]]; then

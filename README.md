@@ -95,6 +95,7 @@ These are all optional and only required when you want to run the container to a
 | `-e URL=http://localhost:1234/` | Should match the port mapped to port 80 |
 | `-e FLAT_TABLES=false` | Enable the flat tables on startup? |
 | `-e ENABLE_VARNISH=false` | Enable Varnish full page cache on startup? When enabled, Varnish listens on port 80 and the PHP server moves to port 8080. |
+| `-e AUTO_REQUIRE_EXTENSIONS=false` | Turn off requiring the extensions mounted in `/data/extensions` on startup, see [Developing an extension](#developing-an-extension). |
 | `-e CUSTOM_ENTRYPOINT_COMMAND="..."` | Run these commands on every start. Mounting a script at `/data/custom-entrypoint.sh` does the same. |
 | `-e CUSTOM_ENTRYPOINT_ONCE_COMMAND="..."` | Run these commands only on the first start of an environment, before `CUSTOM_ENTRYPOINT_COMMAND`. Mounting `/data/custom-entrypoint-once.sh` does the same. See [Startup hooks](#startup-hooks). |
 
@@ -105,6 +106,23 @@ The images have a `HEALTHCHECK` that passes once the startup is done, MySQL answ
 ```
 timeout 600 bash -c 'until [ "$(docker inspect -f "{{.State.Health.Status}}" magento)" = healthy ]; do sleep 2; done'
 ```
+
+### Developing an extension
+
+Mount your extension in `/data/extensions/<name>`. On startup the container runs `composer require <name>:@dev` for every mounted `/data/extensions/*/composer.json` that is not required yet, and runs `setup:upgrade` when it added something. Modules you `docker cp` in after starting the container are left alone, so require those yourself as before. Composer symlinks the folder, so changes on your machine are live in the container.
+
+```
+docker run -d \
+    --name=magento \
+    -p 1234:80 \
+    -e URL=http://localhost:1234/ \
+    -v ./my-module:/data/extensions/my-module \
+    -v magento-db:/var/lib/mysql \
+    --stop-timeout 30 \
+    ghcr.io/controlaltdelete-nl/magento2-in-a-box/magento-project-community-edition:php85-fpm-magento2.4.9
+```
+
+The `magento-db` volume keeps the database between containers. `docker stop` shuts MySQL down cleanly; give it 30 seconds (`--stop-timeout 30`, or `stop_grace_period: 30s` in Docker Compose), because MySQL and Elasticsearch can need more than Docker's default of 10.
 
 ### Startup hooks
 
