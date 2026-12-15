@@ -198,6 +198,11 @@ jobs:
     - name: Verify docker stop shuts MySQL down cleanly
       run: .github/scripts/clean-stop-smoke.sh magento-project-community-edition
 
+    # One representative image is enough: this guards the mechanism, not the matrix
+    - name: Verify the image works behind a TLS-terminating proxy
+      if: inputs.LATEST && !inputs.SAMPLE_DATA && matrix.arch == 'amd64'
+      run: .github/scripts/proxy-smoke.sh michielgerritsen/magento-project-community-edition:${{ steps.tags.outputs.tag }}
+
     # Step 3: Upload the images to Docker Hub and ghcr.io.
     - name: Push the image to GitHub Container Registry
       if: github.ref == 'refs/heads/master' && !inputs.ARM64

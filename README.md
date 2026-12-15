@@ -130,6 +130,10 @@ The `magento-db` volume keeps the database between containers. `docker stop` shu
 
 `custom-entrypoint-once.sh` runs before `custom-entrypoint.sh`, and only once per environment: a marker in the MySQL datadir records that it ran. A fresh database volume, or a new container without one, runs it again; restarting the container or starting a new one on the same volume skips it. When it fails the container stops, and the hook runs again on the next start.
 
+### Behind a TLS-terminating proxy
+
+To run behind Traefik, Caddy, the DDEV router or another proxy that terminates TLS, set `URL` to the https address and let the proxy forward plain HTTP to port 80. The proxy has to send `X-Forwarded-Proto: https`, which most do by default.
+
 ## Commands
 
 There are a few special command that you can run. 
