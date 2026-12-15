@@ -29,7 +29,16 @@ After that layer the integration test config templates are copied into `dev/test
 
 ## Runtime
 
-`entrypoint.sh` starts the services, then writes config straight into `core_config_data` (base URL, Varnish, flat tables) so Magento only bootstraps once for a single `cache:flush`. `CUSTOM_ENTRYPOINT_COMMAND` or a mounted `custom-entrypoint.sh` runs after the base URL and Varnish settings and before flat tables and 2FA. The script then loops and exits when MySQL, Elasticsearch, PHP or Varnish dies, so the container stops instead of hanging.
+`entrypoint.sh` starts the services, then writes config straight into `core_config_data` (base URL, Varnish, flat tables) so Magento only bootstraps once for a single `cache:flush`. In order, after the base URL and Varnish settings:
+
+1. Every `/data/extensions/*/composer.json` that existed when the entrypoint started (so mounted, not `docker cp`-ed afterwards) and is not in the root `composer.json` yet gets `composer require <name>:@dev`, followed by one `setup:upgrade` (`AUTO_REQUIRE_EXTENSIONS=false` skips this).
+2. `ADMIN_USER` / `ADMIN_PASSWORD` create or update an admin user through magerun2.
+3. `CUSTOM_ENTRYPOINT_ONCE_COMMAND` or a mounted `custom-entrypoint-once.sh` runs when `/var/lib/mysql/.custom-entrypoint-once-done` is missing. The marker sits in the datadir on purpose, so a fresh database volume runs the hook again.
+4. `CUSTOM_ENTRYPOINT_COMMAND` or a mounted `custom-entrypoint.sh`, then flat tables, 2FA, `cache:flush` and reindex.
+
+It then creates `/tmp/entrypoint-ready`, which the `HEALTHCHECK` requires next to `mysqladmin ping` and a response on port 80. The script loops and exits when MySQL, Elasticsearch, PHP or Varnish dies, so the container stops instead of hanging. A failing step in 1 to 3 stops the services and exits 1.
+
+On SIGTERM the entrypoint stops all supervisord programs and shuts MySQL down with `mysqladmin shutdown`. `mysqld_safe` ignores SIGTERM, so supervisord alone cannot stop MySQL cleanly; the `stop all` first keeps supervisord from restarting it once mysqld exits. The base image's `stop-services` is only used at build time.
 
 ## CI and publishing
 
@@ -42,7 +51,7 @@ After that layer the integration test config templates are copied into `dev/test
 
 None of them run on push. After merging to `master`, trigger the workflow by hand if the images should update before Monday.
 
-Each matrix entry builds, starts the container, checks the webserver (Varnish randomly on or off), runs Playwright, installs the example module, runs `setup:di:compile`, and runs `.github/scripts/phpstan-smoke.sh`. Only on `master` does it push, to ghcr.io and to the deprecated Docker Hub names (see `AGENTS.md`). Docker Hub only ever gets the amd64 image.
+Each matrix entry builds, starts the container, checks the webserver (Varnish randomly on or off), runs Playwright, installs the example module, runs `setup:di:compile`, runs `.github/scripts/phpstan-smoke.sh`, and checks with `.github/scripts/clean-stop-smoke.sh` that `docker stop` exits 0 with a clean MySQL shutdown. Every container is awaited with `.github/scripts/wait-for-healthy.sh`, which also proves the `HEALTHCHECK`. The Mage-OS jobs mount the example module instead of copying it, to cover the auto-require on boot. Only the `LATEST` Magento entry without sample data (amd64) runs `.github/scripts/proxy-smoke.sh`, which puts Caddy in front of the image with an https `URL`. Only on `master` does it push, to ghcr.io and to the deprecated Docker Hub names (see `AGENTS.md`). Docker Hub only ever gets the amd64 image.
 
 Tags: `<php>-magento<version>[-sample-data]` or `<php>-mage-os<version>[-sample-data]`. Mage-OS and Magento entries with `MAIN_VERSION` also get `magento<version>` / `mage-os<version>`, entries with `LATEST` get `latest` / `latest-sample-data`. Those extra tags are ghcr.io only. Adding a version means adding matrix entries, a row in the README version matrix, and following the arm64 policy below.
 
