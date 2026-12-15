@@ -99,6 +99,9 @@ jobs:
         -e URL=http://magento.test/
         michielgerritsen/mage-os-community-edition:${{ steps.tags.outputs.tag }}
 
+    - name: Wait for the container to become healthy
+      run: .github/scripts/wait-for-healthy.sh mage-os-community-edition
+
     - name: Verify webserver is accessible
       run: |
         if [ "${{ steps.varnish.outputs.enabled }}" = "true" ]; then

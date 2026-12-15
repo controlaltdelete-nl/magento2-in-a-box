@@ -66,6 +66,9 @@ jobs:
         -e URL=http://magento.test/
         michielgerritsen/magento-project-community-edition:${{ matrix.cfg.PHP_VERSION }}-magento${{ matrix.cfg.MAGENTO_VERSION }}-with-replacements
 
+    - name: Wait for the container to become healthy
+      run: .github/scripts/wait-for-healthy.sh magento-project-community-edition
+
     - name: Verify webserver is accessible
       run: |
         if [ "${{ steps.varnish.outputs.enabled }}" = "true" ]; then

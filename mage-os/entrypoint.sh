@@ -1,8 +1,13 @@
 #!/bin/bash
 
+# The HEALTHCHECK only passes once this file exists, so it is removed first in
+# case the container is restarted.
+READY_MARKER=/tmp/entrypoint-ready
 # Lives in the MySQL datadir so it shares the database's lifecycle: a fresh
 # volume (or a fresh container without one) runs the once hook again.
 ONCE_MARKER=/var/lib/mysql/.custom-entrypoint-once-done
+
+rm -f "$READY_MARKER"
 
 # mysqld_safe ignores SIGTERM, so supervisord cannot stop MySQL cleanly. Mark it
 # as stopping first (so supervisord does not restart it), then shut mysqld down
@@ -106,6 +111,8 @@ fi
 if [ "$need_reindex" = "1" ]; then
   php bin/magento indexer:reindex
 fi
+
+touch "$READY_MARKER"
 
 # sleep runs in the background so the TERM trap fires right away instead of
 # after the sleep finishes.

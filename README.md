@@ -22,7 +22,7 @@ docker run -d --rm \
     ghcr.io/controlaltdelete-nl/magento2-in-a-box/mage-os-community-edition:php85-fpm-mage-os4.1.0
 ```
 
-Run the command, wait a moment, and then you can access Magento/Mage-OS on this URL:
+Run the command and wait until `docker ps` shows the container as `healthy`, then you can access Magento/Mage-OS on this URL:
 
 ```
 http://localhost:1234/
@@ -97,6 +97,14 @@ These are all optional and only required when you want to run the container to a
 | `-e ENABLE_VARNISH=false` | Enable Varnish full page cache on startup? When enabled, Varnish listens on port 80 and the PHP server moves to port 8080. |
 | `-e CUSTOM_ENTRYPOINT_COMMAND="..."` | Run these commands on every start. Mounting a script at `/data/custom-entrypoint.sh` does the same. |
 | `-e CUSTOM_ENTRYPOINT_ONCE_COMMAND="..."` | Run these commands only on the first start of an environment, before `CUSTOM_ENTRYPOINT_COMMAND`. Mounting `/data/custom-entrypoint-once.sh` does the same. See [Startup hooks](#startup-hooks). |
+
+### Health check
+
+The images have a `HEALTHCHECK` that passes once the startup is done, MySQL answers and the storefront responds. That makes `docker compose up --wait` and `depends_on: condition: service_healthy` work, and in a script you can wait with:
+
+```
+timeout 600 bash -c 'until [ "$(docker inspect -f "{{.State.Health.Status}}" magento)" = healthy ]; do sleep 2; done'
+```
 
 ### Startup hooks
 
