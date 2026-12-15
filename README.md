@@ -95,6 +95,12 @@ These are all optional and only required when you want to run the container to a
 | `-e URL=http://localhost:1234/` | Should match the port mapped to port 80 |
 | `-e FLAT_TABLES=false` | Enable the flat tables on startup? |
 | `-e ENABLE_VARNISH=false` | Enable Varnish full page cache on startup? When enabled, Varnish listens on port 80 and the PHP server moves to port 8080. |
+| `-e CUSTOM_ENTRYPOINT_COMMAND="..."` | Run these commands on every start. Mounting a script at `/data/custom-entrypoint.sh` does the same. |
+| `-e CUSTOM_ENTRYPOINT_ONCE_COMMAND="..."` | Run these commands only on the first start of an environment, before `CUSTOM_ENTRYPOINT_COMMAND`. Mounting `/data/custom-entrypoint-once.sh` does the same. See [Startup hooks](#startup-hooks). |
+
+### Startup hooks
+
+`custom-entrypoint-once.sh` runs before `custom-entrypoint.sh`, and only once per environment: a marker in the MySQL datadir records that it ran. A fresh database volume, or a new container without one, runs it again; restarting the container or starting a new one on the same volume skips it. When it fails the container stops, and the hook runs again on the next start.
 
 ## Commands
 

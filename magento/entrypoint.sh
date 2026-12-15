@@ -1,5 +1,9 @@
 #!/bin/bash
 
+# Lives in the MySQL datadir so it shares the database's lifecycle: a fresh
+# volume (or a fresh container without one) runs the once hook again.
+ONCE_MARKER=/var/lib/mysql/.custom-entrypoint-once-done
+
 # mysqld_safe ignores SIGTERM, so supervisord cannot stop MySQL cleanly. Mark it
 # as stopping first (so supervisord does not restart it), then shut mysqld down
 # with mysqladmin, which waits until InnoDB is flushed.
@@ -18,6 +22,11 @@ stop_services() {
   /usr/bin/supervisorctl shutdown > /dev/null
   echo "Services stopped."
   exit "${1:-0}"
+}
+
+fail() {
+  echo "$1"
+  stop_services 1
 }
 
 trap stop_services TERM INT
@@ -54,8 +63,18 @@ ON DUPLICATE KEY UPDATE value = VALUES(value);"
 fi
 
 # Allow to set the commands in an environment variable
+if [[ -n "${CUSTOM_ENTRYPOINT_ONCE_COMMAND}" ]]; then
+  echo "${CUSTOM_ENTRYPOINT_ONCE_COMMAND}" > custom-entrypoint-once.sh
+fi
+
 if [[ ! -z "${CUSTOM_ENTRYPOINT_COMMAND}" ]]; then
   echo "${CUSTOM_ENTRYPOINT_COMMAND}" > custom-entrypoint.sh
+fi
+
+if [ -f custom-entrypoint-once.sh ] && [ ! -f "$ONCE_MARKER" ]; then
+  echo "Running custom-entrypoint-once.sh"
+  bash ./custom-entrypoint-once.sh || fail "custom-entrypoint-once.sh failed, it runs again on the next start"
+  touch "$ONCE_MARKER"
 fi
 
 if [ -f custom-entrypoint.sh ]; then
