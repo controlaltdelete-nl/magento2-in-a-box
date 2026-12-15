@@ -1,5 +1,27 @@
 #!/bin/bash
 
+# mysqld_safe ignores SIGTERM, so supervisord cannot stop MySQL cleanly. Mark it
+# as stopping first (so supervisord does not restart it), then shut mysqld down
+# with mysqladmin, which waits until InnoDB is flushed.
+stop_services() {
+  echo "Stopping services..."
+  /usr/bin/supervisorctl stop all > /dev/null &
+  local stop_pid=$!
+
+  for _ in $(seq 1 50); do
+    /usr/bin/supervisorctl status mysql 2>/dev/null | grep -q -e STOPPING -e STOPPED -e EXITED -e FATAL && break
+    sleep 0.1
+  done
+
+  mysqladmin -u root shutdown 2>/dev/null
+  wait "$stop_pid"
+  /usr/bin/supervisorctl shutdown > /dev/null
+  echo "Services stopped."
+  exit "${1:-0}"
+}
+
+trap stop_services TERM INT
+
 # Comes from the parent image, starts supervisord (mysql, elasticsearch, php-fpm,
 # nginx, and optionally varnish when ENABLE_VARNISH=true). When ENABLE_VARNISH=true
 # the parent image's start-services switches nginx from port 80 to 8080 so Varnish
@@ -66,7 +88,12 @@ if [ "$need_reindex" = "1" ]; then
   php bin/magento indexer:reindex
 fi
 
-while sleep 5; do
+# sleep runs in the background so the TERM trap fires right away instead of
+# after the sleep finishes.
+while true; do
+  sleep 5 &
+  wait $!
+
   ps aux |grep elasticsearch |grep -q -v grep
   ELASTICSEARCH_STATUS=$?
   ps aux |grep mysqld_safe |grep -q -v grep
