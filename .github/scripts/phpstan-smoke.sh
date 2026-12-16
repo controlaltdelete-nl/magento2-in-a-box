@@ -33,6 +33,12 @@ fi
 
 module_path="$(find_module_path)"
 
+# Composer leaves var/.regenerate behind, and the first Magento bootstrap that sees it
+# wipes generated/code. The HEALTHCHECK curl bootstraps Magento every 10 seconds, so
+# that wipe could land mid-analysis and fail with "Could not read file". Bootstrap
+# once here so the pending wipe happens before PHPStan starts.
+docker exec -w /data "${container}" php bin/magento --version
+
 docker exec "${container}" bash -c "rm -rf ${cache_dir} && mkdir -p ${cache_dir} && cat > ${config} <<'NEON'
 parameters:
     level: 2

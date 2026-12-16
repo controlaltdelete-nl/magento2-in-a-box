@@ -174,14 +174,14 @@ jobs:
     - name: Verify the mounted example module was required on boot
       run: docker exec mage-os-community-edition composer show michielgerritsen/exampletest
 
+    - name: Install the example test module
+      run: docker exec mage-os-community-edition composer require michielgerritsen/exampletest:@dev
+
     - name: Enable developer mode
       run: docker exec mage-os-community-edition ./retry "bin/magento deploy:mode:set developer"
 
     - name: Run setup:di:compile
       run: docker exec mage-os-community-edition ./retry "php bin/magento setup:di:compile"
-
-    - name: Install the example test module
-      run: docker exec mage-os-community-edition composer require michielgerritsen/exampletest:@dev
 
     - name: Verify PHPStan runs without internal errors
       run: .github/scripts/phpstan-smoke.sh mage-os-community-edition
